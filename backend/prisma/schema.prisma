@@ -1,0 +1,232 @@
+// UAMS database design.
+// Later build steps add their own tables (login sessions, email log, audit log) as they need them.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  STAFF
+  UNIT_HEAD
+  ADMIN
+}
+
+// "Not Recorded" (no record yet today) and "Clocked Out" (clockOutAt is set) are shown on screen
+// but worked out from the record, so they are not stored as statuses.
+enum AttendanceStatus {
+  PRESENT
+  LATE
+  ABSENT
+  ON_LEAVE
+  HOLIDAY
+}
+
+model Unit {
+  id         String            @id @default(cuid())
+  name       String            @unique
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+  staff      Staff[]
+  recipients ReportRecipient[]
+  emails     EmailReport[]
+}
+
+model Staff {
+  id                String             @id @default(cuid())
+  /// The login ID people type in. Shown on screen as "Staff ID".
+  staffNumber       String             @unique
+  fullName          String
+  email             String?            @unique
+  role              Role               @default(STAFF)
+  unitId            String?
+  unit              Unit?              @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  /// The PIN is never stored, only a one-way scrambled version of it (bcrypt).
+  pinHash           String
+  mustChangePin     Boolean            @default(true)
+  /// Left empty in version 1 (initials are shown instead). Kept so photos can be added later.
+  photoUrl          String?
+  isActive          Boolean            @default(true)
+  failedPinAttempts Int                @default(0)
+  lockedUntil       DateTime?
+  lastLoginAt       DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  attendance        AttendanceRecord[]
+  leaves            Leave[]            @relation("LeaveFor")
+  leavesApproved    Leave[]            @relation("LeaveApprovedBy")
+  sessions          Session[]
+
+  @@index([unitId])
+}
+
+/// People who get the daily emails but don't log in (the overall bosses).
+/// unitId empty = receives the reports for every unit.
+model ReportRecipient {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  unitId    String?
+  unit      Unit?    @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([email, unitId])
+}
+
+/// One row per person per working day.
+model AttendanceRecord {
+  id             String           @id @default(cuid())
+  staffId        String
+  staff          Staff            @relation(fields: [staffId], references: [id], onDelete: Restrict)
+  workDate       DateTime         @db.Date
+  status         AttendanceStatus
+  clockInAt      DateTime?
+  clockOutAt     DateTime?
+  workedMinutes  Int?
+  /// Set when the admin corrected this record by hand (the reason is kept, and the change is in the activity log).
+  correctedAt    DateTime?
+  correctedById  String?
+  correctionNote String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([staffId, workDate])
+  @@index([workDate])
+}
+
+/// Approved leave, from startDate to endDate (both days included).
+model Leave {
+  id           String   @id @default(cuid())
+  staffId      String
+  staff        Staff    @relation("LeaveFor", fields: [staffId], references: [id], onDelete: Restrict)
+  startDate    DateTime @db.Date
+  endDate      DateTime @db.Date
+  reason       String?
+  approvedById String?
+  approvedBy   Staff?   @relation("LeaveApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now())
+
+  @@index([staffId, startDate])
+}
+
+/// Public holidays, kept by the admin. Nobody is marked absent and no emails go out on these days.
+model Holiday {
+  id        String   @id @default(cuid())
+  date      DateTime @unique @db.Date
+  name      String
+  createdAt DateTime @default(now())
+}
+
+/// System settings the admin can change. There is only ever one row (id = 1).
+/// Times are 24-hour "HH:MM" in the bank's local time zone.
+model Settings {
+  id                Int      @id @default(1)
+  bankName          String   @default("[BANK NAME]")
+  timezone          String   @default("Africa/Accra")
+  lateThreshold     String   @default("10:00")
+  referenceStart    String   @default("08:00")
+  referenceEnd      String   @default("17:00")
+  clockOutCutoff    String   @default("23:59")
+  morningReportTime String   @default("10:30")
+  closingReportTime String   @default("21:30")
+  /// Days the reports go out, comma separated.
+  reportDays        String   @default("MON,TUE,WED,THU,FRI")
+  autoLogoutSeconds Int      @default(5)
+  updatedAt         DateTime @updatedAt
+}
+
+/// A logged-in "pass". The browser keeps a random secret in a cookie; only a scrambled copy (SHA-256) is stored here,
+/// so someone reading the database can't use it to log in.
+model Session {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  staffId    String
+  staff      Staff     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  /// Hard limit: the pass stops working at this time even if it is being used.
+  expiresAt  DateTime
+  /// Set when the person logs out or the pass is cancelled (e.g. PIN reset).
+  revokedAt  DateTime?
+  ip         String?
+  userAgent  String?
+
+  @@index([staffId])
+  @@index([expiresAt])
+}
+
+enum EmailKind {
+  MORNING
+  CLOSING
+}
+
+enum EmailStatus {
+  /// Being sent right now.
+  SENDING
+  /// Delivered to the email server.
+  SENT
+  /// Preview mode (no email settings yet): saved as a file instead of sent.
+  SAVED
+  /// Sending failed; it will be tried again until the retries run out.
+  FAILED
+  /// Nothing to send (e.g. nobody to send it to).
+  SKIPPED
+}
+
+/// One row per report per unit per day: the delivery log, and the guard that stops the same report going out twice.
+model EmailReport {
+  id            String      @id @default(cuid())
+  kind          EmailKind
+  unitId        String
+  unit          Unit        @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  workDate      DateTime    @db.Date
+  status        EmailStatus @default(SENDING)
+  /// Comma-separated addresses it went (or was meant to go) to.
+  recipients    String      @default("")
+  subject       String      @default("")
+  /// The email itself, kept so it can be viewed in the delivery log.
+  html          String?
+  attempts      Int         @default(0)
+  lastError     String?
+  nextAttemptAt DateTime?
+  sentAt        DateTime?
+  /// Set when someone pressed Resend.
+  resentById    String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  @@unique([kind, unitId, workDate])
+  @@index([workDate])
+}
+
+/// The activity log: who did what, and when. Rows are only ever added, never changed.
+model AuditLog {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  /// SECURITY (logins, PINs), CLOCK (clock in/out), ADMIN (changes made by the admin), EMAIL.
+  category   String
+  /// e.g. LOGIN_FAILED, PIN_RESET, STAFF_CHANGED, RECORD_CORRECTED.
+  action     String
+  /// Who did it (empty for the system itself or an unknown person).
+  actorId    String?
+  actorName  String
+  /// What it was done to, e.g. a staff member.
+  targetId   String?
+  targetName String?
+  /// One plain-language line, e.g. "Reset the PIN for Yaa (STF002)".
+  summary    String
+  /// Extra facts, e.g. { changes: [{ field, from, to }] }. Never PINs.
+  details    Json?
+  ip         String?
+  userAgent  String?
+
+  @@index([at])
+  @@index([category, at])
+  @@index([actorId])
+  @@index([targetId])
+}

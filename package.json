@@ -1,0 +1,16 @@
+{
+  "name": "uams",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Unit Attendance Management System (UAMS)",
+  "scripts": {
+    "dev": "concurrently --raw --kill-others-on-fail \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
+    "setup": "npm --prefix backend install && npm --prefix frontend install && npm --prefix backend run db:setup",
+    "test": "npm --prefix backend test && npm --prefix frontend test",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.5"
+  }
+}
