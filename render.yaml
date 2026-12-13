@@ -24,6 +24,9 @@ services:
         value: "1"
       - key: DEMO_PIN
         value: "123456"
+      # Render runs in production mode, which normally refuses the demo accounts. This says: it's a demo, load them.
+      - key: DEMO_SITE
+        value: "true"
 
 databases:
   - name: uams-demo-db

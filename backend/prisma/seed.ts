@@ -73,7 +73,8 @@ export async function seedDemoData(prisma: PrismaClient, { quiet = false } = {})
 // Run directly (`npx prisma db seed`): load the demo data into the database in .env.
 if (process.argv[1] && path.resolve(fileURLToPath(import.meta.url)).toLowerCase() === path.resolve(process.argv[1]).toLowerCase()) {
   // Never on the real server: the demo accounts all share a PIN anyone could guess.
-  if (process.env.NODE_ENV === 'production') {
+  // A public demo site (render.yaml) runs in production mode on purpose, and says so with DEMO_SITE=true.
+  if (process.env.NODE_ENV === 'production' && process.env.DEMO_SITE !== 'true') {
     console.error('\nThe demo data is not loaded on a production server (NODE_ENV=production).\nTo create the first admin there, use: npm run create-admin -- ADM001 "Full Name"\n');
     process.exit(1);
   }
