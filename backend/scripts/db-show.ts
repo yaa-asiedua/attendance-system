@@ -1,6 +1,6 @@
 // `npm run db:show` - prints what is in the database, in plain tables.
 import { PrismaClient } from '@prisma/client';
-import { ensureEmbeddedDb } from '../src/db/embedded.js';
+import { embeddedEnabled } from '../src/db/config.js';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -60,7 +60,7 @@ export async function showDatabase() {
 
 const ranDirectly = path.resolve(process.argv[1] ?? '').toLowerCase() === fileURLToPath(import.meta.url).toLowerCase();
 if (ranDirectly) {
-  const pg = await ensureEmbeddedDb();
+  const pg = embeddedEnabled() ? await (await import('../src/db/embedded.js')).ensureEmbeddedDb() : null;
   try {
     await showDatabase();
   } finally {

@@ -1,7 +1,7 @@
 // `npm run db:setup`  - creates/updates the database tables and loads the demo data. Safe to run again.
 //                       On a production server (NODE_ENV=production) it only updates the tables: no demo data.
 // `npm run db:reset`  - wipes everything first, then does the same. Development only.
-import { ensureEmbeddedDb } from '../src/db/embedded.js';
+import { embeddedEnabled } from '../src/db/config.js';
 import { run } from './run.js';
 import { showDatabase } from './db-show.js';
 
@@ -11,7 +11,8 @@ if (reset && production) {
   console.error('db:reset wipes everything, so it is not allowed on a production server.');
   process.exit(1);
 }
-const pg = await ensureEmbeddedDb();
+// The built-in database is only loaded when it's switched on (not on a hosting service or the bank's server).
+const pg = embeddedEnabled() ? await (await import('../src/db/embedded.js')).ensureEmbeddedDb() : null;
 try {
   run('npx', ['prisma', 'generate']);
   if (reset) run('npx', ['prisma', 'migrate', 'reset', '--force', '--skip-seed']);

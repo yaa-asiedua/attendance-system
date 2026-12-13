@@ -1,0 +1,33 @@
+# Online demo on Render (render.com), free plan. In Render: New > Blueprint, then pick this repository.
+# - The demo people are loaded with the shared test PIN 123456 (and their PINs are reset on every start).
+# - Free plan: the site sleeps after 15 minutes unused (the next visit takes about a minute to wake),
+#   and the free database is deleted after 30 days. For the bank's real server, see docs/it-handover.md instead.
+services:
+  - type: web
+    name: uams-demo
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm --prefix backend ci --include=dev && npm --prefix frontend ci --include=dev && npm run build
+    startCommand: npm --prefix backend run db:setup && npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: uams-demo-db
+          property: connectionString
+      - key: USE_EMBEDDED_DB
+        value: "false"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DEMO_PIN
+        value: "123456"
+
+databases:
+  - name: uams-demo-db
+    plan: free
+    region: frankfurt
+    databaseName: uams
+    user: uams

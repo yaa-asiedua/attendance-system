@@ -65,6 +65,10 @@ The phone must be on the same Wi-Fi as this computer. In the terminal running `n
 
 Until the bank's email settings are added, emails are **not sent**. They are saved in the `backend/.email-preview` folder instead, and the admin can read them on the **Emails** page. This only happens while the system is running, so `npm run dev` must be open at 10:30 AM or 9:30 PM.
 
+## Online demo (for showing clients)
+
+`render.yaml` sets up a free online copy on [Render](https://render.com): in Render choose **New → Blueprint** and pick this GitHub repository. It loads the demo accounts (PIN 123456), so share the link only with the people meant to try it. On the free plan the site sleeps when unused (the first visit then takes about a minute), and the free database is deleted after 30 days. This is for demos only; the bank's real installation is described in the [IT handover](docs/it-handover.md).
+
 ## Useful commands
 
 Type these in a terminal in this folder.
